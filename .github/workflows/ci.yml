@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: gateway
+          POSTGRES_PASSWORD: gateway
+          POSTGRES_DB: gateway
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U gateway" --health-interval 2s
+          --health-timeout 3s --health-retries 15
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 2s
+          --health-timeout 3s --health-retries 15
+    env:
+      DATABASE_URL: postgresql+psycopg://gateway:gateway@localhost:5432/gateway
+      REDIS_URL: redis://localhost:6379/0
+      KEY_PEPPER: ci-pepper-0123456789abcdef
+      ADMIN_TOKEN: ci-admin-token-0123456789
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy
+      - run: alembic upgrade head
+      - run: pytest
+
+  compose-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the full stack
+        run: |
+          cp .env.example .env
+          docker compose up -d --build --wait
+      - name: Readiness through the load balancer
+        run: curl --fail --silent http://localhost:8080/readyz
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs
