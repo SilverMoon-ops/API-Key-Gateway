@@ -1,13 +1,16 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse
 from redis.asyncio import Redis
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from app.api import admin, quote
 from app.config import Settings, get_settings
 from app.db import make_engine, make_session_factory
+from app.errors import ApiError
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -26,6 +29,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await engine.dispose()
 
     app = FastAPI(title="API-key gateway", lifespan=lifespan)
+    app.state.settings = cfg
+    app.include_router(admin.router)
+    app.include_router(quote.router)
+
+    @app.exception_handler(ApiError)
+    async def handle_api_error(_request: Request, exc: ApiError) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"error": {"code": exc.code, "message": exc.message}},
+            headers=exc.headers,
+        )
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

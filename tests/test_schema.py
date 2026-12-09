@@ -32,7 +32,7 @@ async def make_key(session: AsyncSession, org: Organization, prefix: str = "abcd
     return key
 
 
-def test_migrations_round_trip_and_seed() -> None:
+async def test_migrations_round_trip_and_seed(clean_db: None) -> None:
     """Upgrade, downgrade to nothing, upgrade again: migrations are reversible."""
     cfg = alembic_config()
     command.upgrade(cfg, "head")
